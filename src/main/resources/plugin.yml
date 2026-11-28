@@ -1,0 +1,17 @@
+name: Farmwelt
+version: 1.0.0
+main: de.farmwelt.Farmwelt
+api-version: '1.21'
+description: Menü zum Teleportieren in die Farmwelt.
+commands:
+  farmwelt:
+    description: Öffnet das Farmwelt-Menü
+    usage: /farmwelt
+    aliases: [farm]
+permissions:
+  farmwelt.use:
+    description: Erlaubt es, das Farmwelt-Menü zu öffnen
+    default: true
+  farmwelt.admin:
+    description: Erlaubt /farmwelt setspawn
+    default: op

@@ -1,0 +1,12 @@
+# Einstellungen der Farmwelt
+farm-world:
+  # Ordnername der Farmwelt
+  name: farmwelt
+  # Wenn die Welt fehlt, wird sie beim Start automatisch erstellt
+  create-if-missing: true
+  # NORMAL, NETHER oder THE_END
+  environment: NORMAL
+  # Eigener Spawn: stelle dich in die Farmwelt und tippe /farmwelt setspawn
+
+# Name der Hauptwelt, zu der "Zurück" fuehrt. Leer lassen = Standardwelt des Servers
+main-world: ""
