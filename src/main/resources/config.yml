@@ -1,12 +1,31 @@
-# Einstellungen der Farmwelt
-farm-world:
-  # Ordnername der Farmwelt
-  name: farmwelt
-  # Wenn die Welt fehlt, wird sie beim Start automatisch erstellt
-  create-if-missing: true
-  # NORMAL, NETHER oder THE_END
-  environment: NORMAL
-  # Eigener Spawn: stelle dich in die Farmwelt und tippe /farmwelt setspawn
+# Namen der Farmwelten (Ordnernamen).
+# Fehlen sie, werden sie beim Start automatisch erstellt.
+worlds:
+  overworld: farmwelt
+  nether: farmwelt_nether
 
-# Name der Hauptwelt, zu der "Zurück" fuehrt. Leer lassen = Standardwelt des Servers
+# Fehlende Farmwelten automatisch erstellen
+create-if-missing: true
+
+# Name der Hauptwelt, zu der "Zurück" führt. Leer lassen = Standardwelt des Servers
+# ACHTUNG: Die Hauptwelt darf NICHT die Farmwelt sein, sie wuerde sonst nicht zurueckgesetzt.
 main-world: ""
+
+# Wer in einer Farmwelt stirbt (ohne Bett), startet am Spawn der Farmwelt
+respawn-in-farm-world: true
+
+# Automatischer Reset: Die Farmwelten werden geloescht und neu erstellt (neuer Seed)
+reset:
+  enabled: true
+  # Alle X Minuten, zu festen Uhrzeiten (30 = jeweils um :00 und :30, Serverzeit)
+  interval-minutes: 30
+
+# Zufälliger Teleport
+random-tp:
+  # Maximaler Abstand zum Mittelpunkt (Weltgrenze-Mitte, normalerweise 0 / 0)
+  radius: 3000
+  nether-radius: 1000
+  # Mindestabstand zum Mittelpunkt
+  min-radius: 100
+  # So oft wird ein neuer Platz gesucht, bevor abgebrochen wird
+  max-tries: 40
