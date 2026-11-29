@@ -160,7 +160,9 @@ final class Graves implements Listener {
     private boolean usable(Block b) {
         Material t = b.getType();
         if (byPos.containsKey(pos(b))) return false;
-        return t.isAir() || (b.isReplaceable() && t != Material.LAVA);
+        if (t.isAir() || t == Material.WATER || t == Material.SNOW) return true;
+        String n = t.name();
+        return n.endsWith("GRASS") || n.equals("FERN") || n.equals("TALL_GRASS");
     }
 
     private Block findSpot(Location l) {
