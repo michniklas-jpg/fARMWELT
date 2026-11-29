@@ -29,3 +29,17 @@ random-tp:
   min-radius: 100
   # So oft wird ein neuer Platz gesucht, bevor abgebrochen wird
   max-tries: 40
+
+# PvP-Welt: PvP ist immer an. Wer dort stirbt, verliert Inventar und XP, Gegner können sie aufsammeln.
+# Sie wird nicht zurückgesetzt. Betreten über das /farmwelt-Menü oder /pvp
+pvp-world:
+  enabled: true
+  name: pvpwelt
+  border-size: 600           # Durchmesser der Weltgrenze (0 = keine)
+  respawn-at: main           # main = nach dem Tod in die Hauptwelt, pvp = zurück in die PvP-Welt
+  spawn-protection-seconds: 5   # kurzer Schutz nach Betreten/Respawn (endet, sobald man angreift)
+  # Befehle der Konsole beim Betreten/Verlassen, {player} = Spielername. Z. B. für ein PvP-Plugin:
+  # enter-commands: ["pvp on {player}"]   leave-commands: ["pvp off {player}"]
+  # Bitte Befehle nehmen, die an/aus setzen (kein Umschalten wie /pvptoggle).
+  enter-commands: []
+  leave-commands: []

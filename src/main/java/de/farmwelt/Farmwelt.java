@@ -1,6 +1,7 @@
 package de.farmwelt;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -18,8 +19,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.Inventory;
@@ -90,6 +95,16 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
     private boolean resetting = false;
     private File stateFile;
 
+    // PvP-Welt
+    private boolean pvpEnabled;
+    private String pvpName;
+    private int pvpBorder;
+    private boolean pvpRespawnMain;
+    private int pvpProtectSeconds;
+    private List<String> pvpEnterCommands;
+    private List<String> pvpLeaveCommands;
+    private final Map<UUID, Long> protectUntil = new HashMap<>();
+
     // ------------------------------------------------------------------
     // Start
     // ------------------------------------------------------------------
@@ -113,6 +128,14 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         resetEnabled = getConfig().getBoolean("reset.enabled", true);
         resetInterval = Math.max(1, getConfig().getInt("reset.interval-minutes", 30));
 
+        pvpEnabled = getConfig().getBoolean("pvp-world.enabled", true);
+        pvpName = getConfig().getString("pvp-world.name", "pvpwelt");
+        pvpBorder = Math.max(0, getConfig().getInt("pvp-world.border-size", 600));
+        pvpRespawnMain = !"pvp".equalsIgnoreCase(getConfig().getString("pvp-world.respawn-at", "main"));
+        pvpProtectSeconds = Math.max(0, getConfig().getInt("pvp-world.spawn-protection-seconds", 5));
+        pvpEnterCommands = getConfig().getStringList("pvp-world.enter-commands");
+        pvpLeaveCommands = getConfig().getStringList("pvp-world.leave-commands");
+
         stateFile = new File(getDataFolder(), "state.yml");
         if (stateFile.exists()) {
             lastReset = YamlConfiguration.loadConfiguration(stateFile).getLong("last-reset", 0L);
@@ -120,6 +143,7 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
         Bukkit.getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("farmwelt")).setExecutor(this);
+        if (getCommand("pvp") != null) getCommand("pvp").setExecutor(this);
 
         // Farmwelten nach dem Start laden bzw. erstellen
         Bukkit.getScheduler().runTask(this, () -> {
@@ -127,6 +151,10 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
             World nether = loadWorld(netherName, World.Environment.NETHER);
             getLogger().info("Overworld '" + overName + "': " + (over != null ? "bereit" : "fehlt"));
             getLogger().info("Nether '" + netherName + "': " + (nether != null ? "bereit" : "fehlt"));
+            if (pvpEnabled) {
+                World pvp = loadPvpWorld();
+                getLogger().info("PvP-Welt '" + pvpName + "': " + (pvp != null ? "bereit" : "fehlt"));
+            }
         });
 
         // Reset-Timer: prüft jede Sekunde
@@ -347,12 +375,140 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
     }
 
     // ------------------------------------------------------------------
+    // PvP-Welt: PvP ist immer an, wer stirbt verliert seinen Loot, Gegner können ihn aufsammeln
+    // ------------------------------------------------------------------
+
+    private boolean isPvpWorld(World w) {
+        return pvpEnabled && w != null && w.getName().equals(pvpName);
+    }
+
+    /** Lädt (oder erstellt) die PvP-Welt und setzt PvP an, Behalten des Inventars aus und die Weltgrenze. */
+    private World loadPvpWorld() {
+        World w = loadWorld(pvpName, World.Environment.NORMAL, true);
+        if (w == null) return null;
+        w.setPVP(true);
+        w.setGameRule(GameRule.KEEP_INVENTORY, false);
+        if (pvpBorder > 0 && w.getWorldBorder().getSize() != pvpBorder) {
+            w.getWorldBorder().setCenter(w.getSpawnLocation());
+            w.getWorldBorder().setSize(pvpBorder);
+        }
+        return w;
+    }
+
+    private void runCommands(List<String> commands, Player p) {
+        for (String c : commands) {
+            if (c == null || c.isBlank()) continue;
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), c.replace("{player}", p.getName()));
+        }
+    }
+
+    private void protect(Player p) {
+        if (pvpProtectSeconds > 0) protectUntil.put(p.getUniqueId(), System.currentTimeMillis() + pvpProtectSeconds * 1000L);
+    }
+
+    private void goToPvp(Player player) {
+        if (!pvpEnabled) {
+            player.sendMessage("\u00a7cDie PvP-Welt ist ausgeschaltet.");
+            return;
+        }
+        World w = loadPvpWorld();
+        if (w == null) {
+            player.sendMessage("\u00a7cDie PvP-Welt konnte nicht geladen werden. Sag einem Admin Bescheid!");
+            return;
+        }
+        if (player.getWorld().equals(w)) {
+            player.sendMessage("\u00a7eDu bist bereits in der PvP-Welt.");
+            return;
+        }
+        player.teleport(spawnLocation(w));
+        protect(player);
+        player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1f, 1f);
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player p = event.getPlayer();
+        boolean to = isPvpWorld(p.getWorld());
+        boolean from = isPvpWorld(event.getFrom());
+        if (to && !from) {
+            p.sendMessage("\u00a7c\u00a7l\u2694 PvP-Welt \u00a77- PvP ist jetzt \u00a7cAN\u00a77. Wenn du stirbst, verlierst du deinen "
+                    + "gesamten Loot und \u00a7cGegner k\u00f6nnen ihn aufsammeln\u00a77!");
+            if (pvpProtectSeconds > 0) p.sendMessage("\u00a77Du hast \u00a7f" + pvpProtectSeconds + " Sekunden \u00a77Schutz.");
+            p.sendTitle("\u00a7c\u00a7l\u2694 PvP-Welt", "\u00a77PvP ist an \u2013 Loot geht beim Tod verloren", 5, 40, 10);
+            runCommands(pvpEnterCommands, p);
+        } else if (from && !to) {
+            protectUntil.remove(p.getUniqueId());
+            p.sendMessage("\u00a7aDu hast die PvP-Welt verlassen.");
+            runCommands(pvpLeaveCommands, p);
+        }
+    }
+
+    /** Tod in der PvP-Welt: Inventar und XP werden immer fallen gelassen. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPvpDeath(PlayerDeathEvent event) {
+        Player p = event.getEntity();
+        if (!isPvpWorld(p.getWorld())) return;
+        protectUntil.remove(p.getUniqueId());
+
+        if (event.getKeepInventory()) {
+            // Falls eine andere Einstellung das Inventar behalten würde: trotzdem fallen lassen
+            event.setKeepInventory(false);
+            List<ItemStack> drops = event.getDrops();
+            drops.clear();
+            for (ItemStack it : p.getInventory().getContents()) {
+                if (it != null && !it.getType().isAir()) drops.add(it);
+            }
+            p.getInventory().clear();
+        }
+        if (event.getKeepLevel()) {
+            event.setKeepLevel(false);
+            event.setDroppedExp(Math.min(100, p.getLevel() * 7));
+            event.setNewLevel(0);
+            event.setNewExp(0);
+            event.setNewTotalExp(0);
+        }
+    }
+
+    /** Kurzer Schutz nach dem Betreten oder Respawn gegen Spawnkill. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPvpDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player p) || protectUntil.isEmpty()) return;
+        Long until = protectUntil.get(p.getUniqueId());
+        if (until == null) return;
+        if (System.currentTimeMillis() >= until || !isPvpWorld(p.getWorld())) {
+            protectUntil.remove(p.getUniqueId());
+            return;
+        }
+        event.setCancelled(true);
+    }
+
+    /** Wer selbst angreift, verliert den Schutz. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPvpAttack(EntityDamageByEntityEvent event) {
+        if (protectUntil.isEmpty() || !(event.getDamager() instanceof Player p)) return;
+        if (protectUntil.remove(p.getUniqueId()) != null) p.sendMessage("\u00a7eDein Schutz ist beendet.");
+    }
+
+    @EventHandler
+    public void onPvpQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        protectUntil.remove(event.getPlayer().getUniqueId());
+    }
+
+    // ------------------------------------------------------------------
     // Respawn und Join in der Farmwelt
     // ------------------------------------------------------------------
 
     /** Wer in einer Farmwelt stirbt (ohne Bett), startet am Spawn der Farmwelt. */
     @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
+        if (isPvpWorld(event.getPlayer().getWorld()) && !event.isBedSpawn() && !event.isAnchorSpawn()) {
+            World target = pvpRespawnMain ? getMainWorld() : Bukkit.getWorld(pvpName);
+            if (target != null) {
+                event.setRespawnLocation(spawnLocation(target));
+                if (!pvpRespawnMain) protect(event.getPlayer());
+            }
+            return;
+        }
         if (!respawnInFarm || resetting) return;
         if (event.isBedSpawn() || event.isAnchorSpawn()) return;
         if (!isFarmWorld(event.getPlayer().getWorld())) return;
@@ -396,9 +552,9 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     private Inventory createMenu(Kind kind, String title) {
         GuiHolder holder = new GuiHolder(kind);
-        Inventory inv = Bukkit.createInventory(holder, 27, title);
+        Inventory inv = Bukkit.createInventory(holder, 27, Pack.title(this, 27, title));
         holder.inv = inv;
-        ItemStack filler = item(Material.GRAY_STAINED_GLASS_PANE, " ");
+        ItemStack filler = Pack.hide(this, item(Material.GRAY_STAINED_GLASS_PANE, " "));
         for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, filler);
         return inv;
     }
@@ -418,6 +574,18 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
                 "§7Nächster Reset in: §f" + nextResetText(),
                 " ",
                 "§eKlicke zum Auswählen"));
+
+        if (pvpEnabled) {
+            inv.setItem(SLOT_CENTER, item(Material.DIAMOND_SWORD, "§c§lPvP-Welt",
+                    "§7Kampfwelt: PvP ist immer an.",
+                    "§cWenn du stirbst, verlierst du",
+                    "§cdeinen gesamten Loot!",
+                    "§7Gegner können ihn aufsammeln.",
+                    " ",
+                    "§7Spieler dort: §f" + countPlayers(pvpName),
+                    " ",
+                    "§eKlicke zum Betreten"));
+        }
 
         inv.setItem(SLOT_RIGHT, item(Material.RED_BED, "§e§lZurück zur Hauptwelt",
                 "§7Kehre zum Spawn der",
@@ -482,6 +650,11 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         if (holder.kind == Kind.MAIN) {
             if (slot == SLOT_LEFT) {
                 Bukkit.getScheduler().runTask(this, () -> openDimensionGui(player));
+            } else if (slot == SLOT_CENTER && pvpEnabled) {
+                Bukkit.getScheduler().runTask(this, () -> {
+                    player.closeInventory();
+                    goToPvp(player);
+                });
             } else if (slot == SLOT_RIGHT) {
                 Bukkit.getScheduler().runTask(this, () -> {
                     player.closeInventory();
@@ -659,6 +832,18 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("pvp")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Nur Spieler können die PvP-Welt betreten.");
+                return true;
+            }
+            if (!p.hasPermission("farmwelt.use")) {
+                p.sendMessage("§cDazu hast du keine Berechtigung.");
+                return true;
+            }
+            goToPvp(p);
+            return true;
+        }
         if (args.length >= 1 && args[0].equalsIgnoreCase("reset")) {
             if (!sender.hasPermission("farmwelt.admin")) {
                 sender.sendMessage("§cDazu hast du keine Berechtigung.");
