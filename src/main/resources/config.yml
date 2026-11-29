@@ -50,3 +50,12 @@ pvp-toggle:
   enabled: true
   default-on: false          # false = neue Spieler starten mit PvP aus
   cooldown-seconds: 15       # PvP lässt sich so lange nach einem Kampf nicht ausschalten
+
+# Gräber: Wer in der Hauptwelt oder PvP-Welt stirbt, bekommt ein Grab (Kopf + Name) mit seinem Loot.
+# Hauptwelt: nur Besitzer und Operatoren können es öffnen. PvP-Welt: jeder.
+# Rechtsklick = Menü, Schleichen + Rechtsklick = alles nehmen (Rüstung wird angezogen). Befehl: /grab
+graves:
+  enabled: true
+  pvp-world-open: true       # in der PvP-Welt darf jeder looten
+  pvp-expire-minutes: 10     # offene PvP-Gräber lösen sich nach so vielen Minuten auf und lassen den Loot fallen (0 = nie)
+  max-per-player: 5          # ältere Gräber lösen sich auf und lassen ihren Loot fallen

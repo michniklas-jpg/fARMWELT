@@ -115,6 +115,7 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
     private final Map<UUID, Long> lastCombat = new HashMap<>();
     private final Map<UUID, Long> lastToggle = new HashMap<>();
     private File pvpFile;
+    private Graves graves;
 
     // ------------------------------------------------------------------
     // Start
@@ -163,6 +164,9 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         }
 
         Bukkit.getPluginManager().registerEvents(this, this);
+        graves = new Graves(this);
+        graves.enable();
+        if (getCommand("grab") != null) getCommand("grab").setExecutor(this);
         Objects.requireNonNull(getCommand("farmwelt")).setExecutor(this);
         if (getCommand("pvp") != null) getCommand("pvp").setExecutor(this);
         if (getCommand("pvptoggle") != null) {
@@ -190,6 +194,11 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
+    @Override
+    public void onDisable() {
+        if (graves != null) graves.disable();
+    }
+
     // ------------------------------------------------------------------
     // Welten
     // ------------------------------------------------------------------
@@ -211,7 +220,7 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         return w;
     }
 
-    private World getMainWorld() {
+    World getMainWorld() {
         if (mainWorldName != null && !mainWorldName.isEmpty()) {
             World w = Bukkit.getWorld(mainWorldName);
             if (w != null) return w;
@@ -403,7 +412,7 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
     // PvP-Welt: PvP ist immer an, wer stirbt verliert seinen Loot, Gegner können ihn aufsammeln
     // ------------------------------------------------------------------
 
-    private boolean isPvpWorld(World w) {
+    boolean isPvpWorld(World w) {
         return pvpEnabled && w != null && w.getName().equals(pvpName);
     }
 
@@ -968,6 +977,9 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("grab")) {
+            return graves.command(sender, args);
+        }
         if (cmd.getName().equalsIgnoreCase("pvptoggle")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Nur Spieler können PvP umschalten.");
@@ -1030,6 +1042,7 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
             if (args.length == 1) for (String x : List.of("on", "off")) if (x.startsWith(args[0].toLowerCase())) o.add(x);
             return o;
         }
+        if (!cmd.getName().equalsIgnoreCase("farmwelt")) return Collections.emptyList();
         if (args.length == 1 && sender.hasPermission("farmwelt.admin")
                 && "reset".startsWith(args[0].toLowerCase())) {
             return List.of("reset");

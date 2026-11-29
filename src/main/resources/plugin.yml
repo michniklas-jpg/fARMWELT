@@ -1,5 +1,5 @@
 name: Farmwelt
-version: 1.4.0
+version: 1.5.0
 main: de.farmwelt.Farmwelt
 api-version: '1.21'
 description: Farmwelt-Menü mit Spawn, zufälligem Teleport und automatischem Reset.
@@ -15,7 +15,14 @@ commands:
   pvptoggle:
     description: Schaltet dein PvP in der Hauptwelt an oder aus
     usage: /pvptoggle [on|off]
+  grab:
+    description: Zeigt deine Gräber
+    usage: /grab
+    aliases: [grave, graves]
 permissions:
+  farmwelt.grave.admin:
+    description: Fremde Gräber öffnen und abbauen
+    default: op
   farmwelt.use:
     description: Erlaubt es, das Farmwelt-Menü zu öffnen
     default: true
