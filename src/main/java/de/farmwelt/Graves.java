@@ -150,6 +150,7 @@ final class Graves implements Listener {
     }
 
     private boolean isAdmin(Player p) {
+        if (!plugin.getConfig().getBoolean("graves.admin-bypass", true)) return false;
         return p.isOp() || p.hasPermission("farmwelt.grave.admin");
     }
 
@@ -193,46 +194,78 @@ final class Graves implements Listener {
         World w = p.getWorld();
         boolean pvp = plugin.isPvpWorld(w);
         if (!pvp && !w.equals(plugin.getMainWorld())) return;
-        if (e.getKeepInventory()) return;
+
+        // Bei "Inventar behalten" (Gamerule) wird trotzdem ein Grab erstellt, außer es ist ausgeschaltet
+        boolean keep = e.getKeepInventory();
+        if (keep && !plugin.getConfig().getBoolean("graves.override-keep-inventory", true)) return;
 
         List<ItemStack> drops = new ArrayList<>();
-        for (ItemStack it : e.getDrops()) {
-            if (it != null && !it.getType().isAir()) drops.add(it.clone());
+        if (keep) {
+            for (ItemStack it : p.getInventory().getContents()) {
+                if (it != null && !it.getType().isAir()) drops.add(it.clone());
+            }
+        } else {
+            for (ItemStack it : e.getDrops()) {
+                if (it != null && !it.getType().isAir()) drops.add(it.clone());
+            }
         }
-        int xp = e.getDroppedExp();
+        int xp = e.getKeepLevel() ? Math.min(100, p.getLevel() * 7) : e.getDroppedExp();
         if (drops.isEmpty() && xp <= 0) return;
 
-        Block spot = findSpot(p.getLocation());
-        if (spot == null) return; // kein Platz: normale Drops, damit nichts verloren geht
+        try {
+            Block spot = findSpot(p.getLocation());
+            if (spot == null) return; // kein Platz: normale Drops, damit nichts verloren geht
 
-        // Limit pro Spieler: das älteste Grab löst sich auf und lässt seinen Loot fallen
-        int max = Math.max(1, plugin.getConfig().getInt("graves.max-per-player", 5));
-        List<Grave> mine = new ArrayList<>();
-        for (Grave g : byId.values()) if (g.owner.equals(p.getUniqueId())) mine.add(g);
-        mine.sort((a, b) -> Long.compare(a.created, b.created));
-        while (mine.size() >= max) remove(mine.remove(0), true);
+            // Limit pro Spieler: das älteste Grab löst sich auf und lässt seinen Loot fallen
+            int max = Math.max(1, plugin.getConfig().getInt("graves.max-per-player", 5));
+            List<Grave> mine = new ArrayList<>();
+            for (Grave og : byId.values()) if (og.owner.equals(p.getUniqueId())) mine.add(og);
+            mine.sort((x, y) -> Long.compare(x.created, y.created));
+            while (mine.size() >= max) remove(mine.remove(0), true);
 
-        boolean open = pvp && plugin.getConfig().getBoolean("graves.pvp-world-open", true);
-        Grave g = new Grave(UUID.randomUUID(), p.getUniqueId(), p.getName(), pos(spot), open, System.currentTimeMillis());
-        g.items.addAll(drops);
-        g.xp = xp;
+            boolean open = pvp && plugin.getConfig().getBoolean("graves.pvp-world-open", true);
+            Grave g = new Grave(UUID.randomUUID(), p.getUniqueId(), p.getName(), pos(spot), open, System.currentTimeMillis());
+            g.items.addAll(drops);
+            g.xp = xp;
 
-        e.getDrops().clear();
-        e.setDroppedExp(0);
+            spot.setType(Material.PLAYER_HEAD, false);
+            byPos.put(g.pos, g);
+            byId.put(g.id, g);
+            try {
+                if (spot.getState() instanceof Skull sk) {
+                    sk.setOwningPlayer(Bukkit.getOfflinePlayer(p.getUniqueId()));
+                    sk.update(true, false);
+                }
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Kopf-Besitzer konnte nicht gesetzt werden: " + ex);
+            }
+            try {
+                spawnHolo(g);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Namens-Hologramm konnte nicht erstellt werden: " + ex);
+            }
 
-        spot.setType(Material.PLAYER_HEAD, false);
-        if (spot.getState() instanceof Skull sk) {
-            sk.setOwningPlayer(Bukkit.getOfflinePlayer(p.getUniqueId()));
-            sk.update(true, false);
+            // Erst jetzt (alles hat geklappt) die normalen Drops entfernen
+            if (keep) {
+                e.setKeepInventory(false);
+                e.setKeepLevel(false);
+                e.setNewLevel(0);
+                e.setNewExp(0);
+                e.setNewTotalExp(0);
+                p.getInventory().clear();
+            }
+            e.getDrops().clear();
+            e.setDroppedExp(0);
+            save(false);
+
+            plugin.getLogger().info("Grab f\u00fcr " + p.getName() + " bei " + w.getName() + " "
+                    + spot.getX() + " " + spot.getY() + " " + spot.getZ() + " (" + g.items.size() + " Stacks)");
+            p.sendMessage("\u00a77\u2620 Dein Grab: \u00a7f" + spot.getX() + " " + spot.getY() + " " + spot.getZ()
+                    + " \u00a78(" + w.getName() + ")" + (open ? " \u00a7c- in der PvP-Welt kann es jeder looten!"
+                    : " \u00a77- nur du kannst es \u00f6ffnen. \u00a78(/grab)"));
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Grab konnte nicht erstellt werden, normale Drops bleiben: " + ex);
         }
-        byPos.put(g.pos, g);
-        byId.put(g.id, g);
-        spawnHolo(g);
-        save(false);
-
-        p.sendMessage("§7☠ Dein Grab: §f" + spot.getX() + " " + spot.getY() + " " + spot.getZ()
-                + " §8(" + w.getName() + ")" + (open ? " §c- in der PvP-Welt kann es jeder looten!"
-                : " §7- nur du kannst es öffnen."));
     }
 
     // ------------------------------------------------------------------

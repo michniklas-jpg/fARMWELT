@@ -59,3 +59,5 @@ graves:
   pvp-world-open: true       # in der PvP-Welt darf jeder looten
   pvp-expire-minutes: 10     # offene PvP-Gräber lösen sich nach so vielen Minuten auf und lassen den Loot fallen (0 = nie)
   max-per-player: 5          # ältere Gräber lösen sich auf und lassen ihren Loot fallen
+  override-keep-inventory: true   # auch bei Gamerule keepInventory=true gibt es ein Grab (Items kommen ins Grab statt ins Inventar)
+  admin-bypass: true         # true = Operatoren (und farmwelt.grave.admin) dürfen jedes Grab öffnen und abbauen, false = nur der Besitzer
