@@ -1,5 +1,5 @@
 name: Farmwelt
-version: 1.3.0
+version: 1.4.0
 main: de.farmwelt.Farmwelt
 api-version: '1.21'
 description: Farmwelt-Menü mit Spawn, zufälligem Teleport und automatischem Reset.
@@ -12,6 +12,9 @@ commands:
     description: Teleportiert dich in die PvP-Welt
     usage: /pvp
     aliases: [pvpwelt]
+  pvptoggle:
+    description: Schaltet dein PvP in der Hauptwelt an oder aus
+    usage: /pvptoggle [on|off]
 permissions:
   farmwelt.use:
     description: Erlaubt es, das Farmwelt-Menü zu öffnen

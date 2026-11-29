@@ -43,3 +43,10 @@ pvp-world:
   # Bitte Befehle nehmen, die an/aus setzen (kein Umschalten wie /pvptoggle).
   enter-commands: []
   leave-commands: []
+
+# /pvptoggle: persönliches PvP in der Hauptwelt. Ein Treffer geht nur, wenn BEIDE Spieler PvP an haben.
+# Die Welt-Einstellung pvp in der server.properties muss dafür true sein.
+pvp-toggle:
+  enabled: true
+  default-on: false          # false = neue Spieler starten mit PvP aus
+  cooldown-seconds: 15       # PvP lässt sich so lange nach einem Kampf nicht ausschalten

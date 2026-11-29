@@ -16,6 +16,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -105,6 +106,16 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
     private List<String> pvpLeaveCommands;
     private final Map<UUID, Long> protectUntil = new HashMap<>();
 
+    // /pvptoggle in der Hauptwelt
+    private boolean toggleEnabled;
+    private boolean toggleDefaultOn;
+    private int toggleCooldown;
+    private final Set<UUID> pvpOn = new HashSet<>();
+    private final Set<UUID> pvpOff = new HashSet<>();
+    private final Map<UUID, Long> lastCombat = new HashMap<>();
+    private final Map<UUID, Long> lastToggle = new HashMap<>();
+    private File pvpFile;
+
     // ------------------------------------------------------------------
     // Start
     // ------------------------------------------------------------------
@@ -136,6 +147,16 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         pvpEnterCommands = getConfig().getStringList("pvp-world.enter-commands");
         pvpLeaveCommands = getConfig().getStringList("pvp-world.leave-commands");
 
+        toggleEnabled = getConfig().getBoolean("pvp-toggle.enabled", true);
+        toggleDefaultOn = getConfig().getBoolean("pvp-toggle.default-on", false);
+        toggleCooldown = Math.max(0, getConfig().getInt("pvp-toggle.cooldown-seconds", 15));
+        pvpFile = new File(getDataFolder(), "pvp.yml");
+        if (pvpFile.exists()) {
+            YamlConfiguration py = YamlConfiguration.loadConfiguration(pvpFile);
+            for (String id : py.getStringList("on")) addUuid(pvpOn, id);
+            for (String id : py.getStringList("off")) addUuid(pvpOff, id);
+        }
+
         stateFile = new File(getDataFolder(), "state.yml");
         if (stateFile.exists()) {
             lastReset = YamlConfiguration.loadConfiguration(stateFile).getLong("last-reset", 0L);
@@ -144,6 +165,10 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
         Bukkit.getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("farmwelt")).setExecutor(this);
         if (getCommand("pvp") != null) getCommand("pvp").setExecutor(this);
+        if (getCommand("pvptoggle") != null) {
+            getCommand("pvptoggle").setExecutor(this);
+            getCommand("pvptoggle").setTabCompleter(this);
+        }
 
         // Farmwelten nach dem Start laden bzw. erstellen
         Bukkit.getScheduler().runTask(this, () -> {
@@ -491,7 +516,118 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     @EventHandler
     public void onPvpQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+        lastCombat.remove(event.getPlayer().getUniqueId());
+        lastToggle.remove(event.getPlayer().getUniqueId());
         protectUntil.remove(event.getPlayer().getUniqueId());
+    }
+
+    // ------------------------------------------------------------------
+    // /pvptoggle: persönliches PvP in der Hauptwelt (beide Spieler müssen PvP an haben)
+    // ------------------------------------------------------------------
+
+    private static void addUuid(Set<UUID> set, String id) {
+        try {
+            set.add(UUID.fromString(id));
+        } catch (IllegalArgumentException ignored) {
+            // ungültiger Eintrag
+        }
+    }
+
+    private boolean hasPvp(UUID id) {
+        if (pvpOn.contains(id)) return true;
+        if (pvpOff.contains(id)) return false;
+        return toggleDefaultOn;
+    }
+
+    private void savePvp() {
+        YamlConfiguration y = new YamlConfiguration();
+        List<String> on = new ArrayList<>();
+        List<String> off = new ArrayList<>();
+        for (UUID id : pvpOn) on.add(id.toString());
+        for (UUID id : pvpOff) off.add(id.toString());
+        y.set("on", on);
+        y.set("off", off);
+        try {
+            getDataFolder().mkdirs();
+            y.save(pvpFile);
+        } catch (IOException ex) {
+            getLogger().warning("Konnte pvp.yml nicht speichern: " + ex.getMessage());
+        }
+    }
+
+    private void togglePvp(Player p, String arg) {
+        if (!toggleEnabled) {
+            p.sendMessage("\u00a7cPvP-Umschalten ist ausgeschaltet.");
+            return;
+        }
+        if (isPvpWorld(p.getWorld())) {
+            p.sendMessage("\u00a7cIn der PvP-Welt ist PvP immer an.");
+            return;
+        }
+        if (!p.getWorld().equals(getMainWorld())) {
+            p.sendMessage("\u00a7c/pvptoggle geht nur in der Hauptwelt.");
+            return;
+        }
+        UUID id = p.getUniqueId();
+        boolean now = hasPvp(id);
+        boolean target = arg == null ? !now : arg.equalsIgnoreCase("on");
+        if (target == now) {
+            p.sendMessage("\u00a77PvP ist bereits " + (now ? "\u00a7cAN" : "\u00a7aAUS") + "\u00a77.");
+            return;
+        }
+
+        long nowMs = System.currentTimeMillis();
+        Long combat = lastCombat.get(id);
+        if (!target && combat != null && nowMs - combat < toggleCooldown * 1000L) {
+            p.sendMessage("\u00a7cDu kannst PvP erst \u00a7f" + ((toggleCooldown * 1000L - (nowMs - combat) + 999) / 1000)
+                    + " Sekunden \u00a7cnach einem Kampf ausschalten.");
+            return;
+        }
+        Long last = lastToggle.get(id);
+        if (last != null && nowMs - last < 3000L) {
+            p.sendMessage("\u00a7cBitte warte kurz.");
+            return;
+        }
+        lastToggle.put(id, nowMs);
+
+        pvpOn.remove(id);
+        pvpOff.remove(id);
+        if (target) pvpOn.add(id);
+        else pvpOff.add(id);
+        savePvp();
+
+        if (target) {
+            p.sendMessage("\u00a7c\u2694 PvP ist jetzt \u00a7lAN\u00a7c. Du kannst angegriffen werden und andere mit PvP angreifen.");
+        } else {
+            p.sendMessage("\u00a7a\u2714 PvP ist jetzt \u00a7lAUS\u00a7a. Du kannst niemanden angreifen und niemand kann dich angreifen.");
+        }
+        p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, target ? 0.8f : 1.3f);
+    }
+
+    /** Schaden zwischen Spielern in der Hauptwelt nur, wenn beide PvP an haben. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMainPvp(EntityDamageByEntityEvent event) {
+        if (!toggleEnabled || !(event.getEntity() instanceof Player victim)) return;
+        if (!victim.getWorld().equals(getMainWorld()) || isPvpWorld(victim.getWorld())) return;
+
+        Player attacker = null;
+        if (event.getDamager() instanceof Player a) attacker = a;
+        else if (event.getDamager() instanceof Projectile pr && pr.getShooter() instanceof Player a) attacker = a;
+        if (attacker == null || attacker.equals(victim)) return;
+
+        if (!hasPvp(attacker.getUniqueId()) || !hasPvp(victim.getUniqueId())) {
+            event.setCancelled(true);
+            final Player at = attacker;
+            boolean self = !hasPvp(at.getUniqueId());
+            at.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
+                    net.md_5.bungee.api.chat.TextComponent.fromLegacyText(self
+                            ? "\u00a7cDein PvP ist aus. \u00a77/pvptoggle"
+                            : "\u00a7c" + victim.getName() + " hat PvP aus."));
+            return;
+        }
+        long now = System.currentTimeMillis();
+        lastCombat.put(attacker.getUniqueId(), now);
+        lastCombat.put(victim.getUniqueId(), now);
     }
 
     // ------------------------------------------------------------------
@@ -832,6 +968,23 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("pvptoggle")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Nur Spieler können PvP umschalten.");
+                return true;
+            }
+            if (!p.hasPermission("farmwelt.use")) {
+                p.sendMessage("§cDazu hast du keine Berechtigung.");
+                return true;
+            }
+            String a = args.length > 0 ? args[0].toLowerCase() : null;
+            if (a != null && !a.equals("on") && !a.equals("off")) {
+                p.sendMessage("§cBenutzung: /pvptoggle [on|off]");
+                return true;
+            }
+            togglePvp(p, a);
+            return true;
+        }
         if (cmd.getName().equalsIgnoreCase("pvp")) {
             if (!(sender instanceof Player p)) {
                 sender.sendMessage("Nur Spieler können die PvP-Welt betreten.");
@@ -872,6 +1025,11 @@ public class Farmwelt extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("pvptoggle")) {
+            List<String> o = new ArrayList<>();
+            if (args.length == 1) for (String x : List.of("on", "off")) if (x.startsWith(args[0].toLowerCase())) o.add(x);
+            return o;
+        }
         if (args.length == 1 && sender.hasPermission("farmwelt.admin")
                 && "reset".startsWith(args[0].toLowerCase())) {
             return List.of("reset");
